@@ -180,9 +180,16 @@ func (a *Adapter) connectOnActivation(event appplatform.Activation, playback app
 	if !rt.Configured() {
 		return
 	}
-	restore := func() {
-		a.home.host.Post(func() {
-			if playback != nil && event.Context.Err() == nil && a.home.host.Playback().Current() == nil {
+	publish := func(err error) {
+		a.home.postResult(event.Context, func() {
+			a.home.refreshConnection()
+			if err != nil {
+				if event.ColdStart && !errors.Is(err, context.Canceled) {
+					a.home.host.Toast(err.Error())
+				}
+				return
+			}
+			if playback != nil && rt.Connected() && a.home.host.Playback().Current() == nil {
 				if session, ok := playback.LoadSession(); ok {
 					playback.Restore(session)
 				}
@@ -190,29 +197,18 @@ func (a *Adapter) connectOnActivation(event appplatform.Activation, playback app
 		})
 	}
 	if !event.ColdStart && rt.Connected() {
-		restore()
+		publish(nil)
 		return
 	}
 	cfg := rt.Config()
 	go func() {
-		if !event.ColdStart {
-			if rt.Connect(event.Context, cfg) == nil {
-				restore()
-			}
-			return
+		connect := func(ctx context.Context) error { return rt.Connect(ctx, cfg) }
+		var err error
+		if event.ColdStart {
+			err = appplatform.Retry(event.Context, []time.Duration{0, 1500 * time.Millisecond, 3 * time.Second}, connect)
+		} else {
+			err = connect(event.Context)
 		}
-		err := appplatform.Retry(event.Context, []time.Duration{0, 1500 * time.Millisecond, 3 * time.Second}, func(ctx context.Context) error {
-			return rt.Connect(ctx, cfg)
-		})
-		if err != nil && !errors.Is(err, context.Canceled) {
-			a.home.host.Post(func() {
-				if event.Context.Err() == nil {
-					a.home.host.Toast(err.Error())
-				}
-			})
-		}
-		if err == nil {
-			restore()
-		}
+		publish(err)
 	}()
 }

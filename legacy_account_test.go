@@ -14,10 +14,18 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/waygu-music-plugin/sdk/pluginapi"
 	"github.com/waygu-music-plugin/sdk/plugintest"
 )
+
+type startupTestHost struct {
+	*plugintest.Host
+	posted chan func()
+}
+
+func (h startupTestHost) Post(fn func()) { h.posted <- fn }
 
 // Activation reconnects with the existing private credential and omits it from saved preferences.
 func TestLegacyCredentialReconnectsAtStartup(t *testing.T) {
@@ -35,6 +43,13 @@ func TestLegacyCredentialReconnectsAtStartup(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	h := plugintest.NewHost(ID)
+	posted := make(chan func(), 4)
+	entry := Registration()
+	start := entry.Start
+	entry.Start = func(startup pluginapi.Startup) pluginapi.Adapter {
+		startup.Host = startupTestHost{h, posted}
+		return start(startup)
+	}
 	prefs := &platformPreferences{Config: connectionConfig{Address: server.URL, Username: "saved-user"}}
 	type snapshot struct {
 		data []byte
@@ -49,10 +64,12 @@ func TestLegacyCredentialReconnectsAtStartup(t *testing.T) {
 		default:
 		}
 	}
-	if adapter := h.Start(Registration(), prefs); !adapter.Configured() {
+	adapter := h.Start(entry, prefs).(*Adapter)
+	if !adapter.Configured() {
 		t.Fatal("did not load the saved account")
 	}
 	ctx := h.Activate(t)
+	tt := ui.NewTester(h.Windows[pluginapi.MainWindow].Root, 1200, 800)
 	eventCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	h.Lifecycle.Ready(pluginapi.Activation{Context: eventCtx, ColdStart: true})
@@ -61,6 +78,17 @@ func TestLegacyCredentialReconnectsAtStartup(t *testing.T) {
 	case persistedSettings = <-saved:
 	case <-eventCtx.Done():
 		t.Fatal("startup did not reconnect with the saved credential")
+	}
+
+	select {
+	case publish := <-posted:
+		publish()
+	case <-eventCtx.Done():
+		t.Fatal("startup did not notify the window of the connection")
+	}
+	tt.Frame()
+	if err := tt.Click("专辑"); err != nil || adapter.home.Route().Page != PageAlbums {
+		t.Fatalf("cannot open the catalog after startup: %v", err)
 	}
 
 	if persistedSettings.err != nil {

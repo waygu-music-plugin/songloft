@@ -2,6 +2,7 @@ package songloft
 
 import (
 	"context"
+	"github.com/waygu-music-plugin/sdk/desktop"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -84,10 +85,9 @@ func Start(start pluginapi.Startup) pluginapi.Adapter {
 	return adapter
 }
 
-func (h *Home) settingsWindow(c *ui.Context) {
-	if message := h.host.TakeToast(); message != "" {
-		c.Toast(message)
-	}
-	c.OnShortcut(ui.Cmd, ui.KeyW, h.host.CloseSettings)
-	h.settingsView(c)
+func (h *Home) settingsWindow() {
+	desktop.ShowHostToasts(h.host)
+
+	ui.Shortcut(ui.Cmd, ui.KeyW, h.host.CloseSettings)
+	h.settingsView()
 }

@@ -1,28 +1,26 @@
 package songloft
 
 import (
-	"fmt"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/waygu-music-plugin/sdk/pluginapi"
 	"github.com/waygu-music-plugin/sdk/pluginapi/paging"
 	backend "github.com/waygu-music-plugin/songloft/internal/client"
 )
 
-func (h *Home) cardsHeader(c *ui.Context, title string, total int) {
-	t := c.Theme()
-	ui.Column(c).Gap(4).Margin(0, 0, 18, 0).Children(func() {
-		ui.Text(c, title).FontSize(30).FontWeight(700).LetterSpacing(-0.6)
+func (h *Home) cardsHeader(title string, total int) {
+	ui.Column().Style(s.Gap(4), s.Margin(0, 0, 18, 0)).Children(func() {
+		ui.Text(title).Style(s.FontSize(30), s.FontWeight(700), s.LetterSpacing(-0.6))
 		if total >= 0 {
-			ui.Text(c, fmt.Sprintf("共 %d 个", total)).FontSize(13).TextColor(t.TextMuted)
+			ui.Textf("共 %d 个", total).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 		}
 	})
 }
 
-func (h *Home) cardsHeaderSkeleton(c *ui.Context) {
-	ui.Column(c).Gap(4).Margin(0, 0, 18, 0).Children(func() {
-		textBone(c, 30, 1.2).WidthPercent(32)
-		textBone(c, 13, 1.3).Width(52)
+func (h *Home) cardsHeaderSkeleton() {
+	ui.Column().Style(s.Gap(4), s.Margin(0, 0, 18, 0)).Children(func() {
+		textBone(30, 1.2).Style(s.Width(s.Percent(32)))
+		textBone(13, 1.3).Style(s.Width(52))
 	})
 }
 
@@ -58,7 +56,7 @@ func (h *Home) playCard(id int64) {
 	})
 }
 
-func (h *Home) cardsPage(c *ui.Context) {
+func (h *Home) cardsPage() {
 	catalog := h.state.Catalog()
 	switch h.route.Page {
 	case PageSearch:
@@ -67,7 +65,7 @@ func (h *Home) cardsPage(c *ui.Context) {
 		if searchList != nil {
 			songs = searchList.Pages
 		}
-		h.renderSearch(c, SearchResults{
+		h.renderSearch(SearchResults{
 			Query:   h.route.Query,
 			Songs:   songs,
 			Albums:  catalog.SearchAlbums(h.route.Query),
@@ -98,30 +96,30 @@ func (h *Home) cardsPage(c *ui.Context) {
 
 	case PageSearchAlbums:
 		cards := catalog.SearchAlbums(h.route.Query)
-		h.renderCards(c, cards, CardView{
+		h.renderCards(cards, CardView{
 			Title:          "专辑 · “" + h.route.Query + "”",
 			Count:          cardsTotal(cards),
 			OnOpen:         h.openCard,
 			OnPlay:         h.playCard,
-			Header:         func(c *ui.Context) { h.cardsHeader(c, "专辑 · “"+h.route.Query+"”", cardsTotal(cards)) },
+			Header:         func() { h.cardsHeader("专辑 · “"+h.route.Query+"”", cardsTotal(cards)) },
 			HeaderSkeleton: h.cardsHeaderSkeleton,
 		})
 
 	case PageSearchArtists:
 		cards := catalog.SearchArtists(h.route.Query)
-		h.renderCards(c, cards, CardView{
+		h.renderCards(cards, CardView{
 			Title:          "歌手 · “" + h.route.Query + "”",
 			Count:          cardsTotal(cards),
 			OnOpen:         h.openCard,
 			OnPlay:         h.playCard,
 			Round:          true,
-			Header:         func(c *ui.Context) { h.cardsHeader(c, "歌手 · “"+h.route.Query+"”", cardsTotal(cards)) },
+			Header:         func() { h.cardsHeader("歌手 · “"+h.route.Query+"”", cardsTotal(cards)) },
 			HeaderSkeleton: h.cardsHeaderSkeleton,
 		})
 
 	case PageAlbums:
 		cards := catalog.AlbumsPager()
-		h.renderCards(c, cards, CardView{
+		h.renderCards(cards, CardView{
 			Title:   "专辑",
 			Count:   cardsTotal(cards),
 			OnOpen:  h.openCard,
@@ -130,15 +128,15 @@ func (h *Home) cardsPage(c *ui.Context) {
 			Current: catalog.AlbumSort,
 			OnSort: func(sort string) {
 				catalog.SetAlbumSort(sort)
-				h.host.Invalidate()
+				h.catalogSortChanges().Update(func(n uint64) uint64 { return n + 1 })
 			},
-			Header:         func(c *ui.Context) { h.cardsHeader(c, "专辑", cardsTotal(cards)) },
+			Header:         func() { h.cardsHeader("专辑", cardsTotal(cards)) },
 			HeaderSkeleton: h.cardsHeaderSkeleton,
 		})
 
 	case PageArtists:
 		cards := catalog.ArtistsPager()
-		h.renderCards(c, cards, CardView{
+		h.renderCards(cards, CardView{
 			Title:   "歌手",
 			Count:   cardsTotal(cards),
 			OnOpen:  h.openCard,
@@ -148,9 +146,9 @@ func (h *Home) cardsPage(c *ui.Context) {
 			Current: catalog.ArtistSort,
 			OnSort: func(sort string) {
 				catalog.SetArtistSort(sort)
-				h.host.Invalidate()
+				h.catalogSortChanges().Update(func(n uint64) uint64 { return n + 1 })
 			},
-			Header:         func(c *ui.Context) { h.cardsHeader(c, "歌手", cardsTotal(cards)) },
+			Header:         func() { h.cardsHeader("歌手", cardsTotal(cards)) },
 			HeaderSkeleton: h.cardsHeaderSkeleton,
 		})
 	}

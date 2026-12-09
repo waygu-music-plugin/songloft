@@ -3,6 +3,7 @@ package songloft
 import (
 	backend "github.com/waygu-music-plugin/songloft/internal/client"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,24 +34,26 @@ func (s sortControl) normalized() (sortField, string) {
 	return sortField{field: field, label: field}, order
 }
 
-func (s sortControl) button(c *ui.Context, key string) ui.Element {
+func (s sortControl) button(key string) ui.Element {
 	field, order := s.normalized()
 	arrow := "↑"
 	if order == "desc" {
 		arrow = "↓"
 	}
-	b := ui.ButtonBase(c.Key(key)).Height(30).PaddingX(12).Radius(999).Gap(6).AlignItems(ui.Center).FocusRing(false).Label("排序")
-	if b.Hovered() {
-		b.Background(c.Theme().Text.Alpha(0.06))
-	}
+	b := ui.ButtonBase().Key(key).Style(style.Height(30), style.Padding(0, 12, 0, 12), style.Radius(999), style.Gap(6), style.Align(style.Center)).FocusRing(false).Label("排序")
+
+	b.Style(style.Hover(style.Background(style.Palette.Text.Alpha(0.06))))
 	b.Children(func() {
-		ui.Text(c, "排序 · "+field.label+" "+arrow).FontSize(12.5).TextColor(c.Theme().TextMuted)
+		ui.Text("排序 · "+field.label+" "+arrow).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 	})
 	b.Menu(func(m *ui.Menu) {
 		for _, option := range s.fields {
-			if m.Item(option.label).Checked(option.field == field.field).Chosen() && option.field != field.field {
-				s.onSort(option.field + ":" + order)
-			}
+
+			m.Item(option.label).Checked(option.field == field.field).OnClick(func() {
+				if option.field != field.field {
+					s.onSort(option.field + ":" + order)
+				}
+			})
 		}
 		m.Separator()
 		for _, choice := range []struct {
@@ -60,9 +63,12 @@ func (s sortControl) button(c *ui.Context, key string) ui.Element {
 			{"asc", "升序 ↑"},
 			{"desc", "降序 ↓"},
 		} {
-			if m.Item(choice.label).Checked(order == choice.order).Chosen() && order != choice.order {
-				s.onSort(field.field + ":" + choice.order)
-			}
+
+			m.Item(choice.label).Checked(order == choice.order).OnClick(func() {
+				if order != choice.order {
+					s.onSort(field.field + ":" + choice.order)
+				}
+			})
 		}
 	})
 	return b

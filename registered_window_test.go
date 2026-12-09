@@ -13,7 +13,58 @@ import (
 
 	"github.com/waygu-music-plugin/sdk/pluginapi"
 	"github.com/waygu-music-plugin/sdk/plugintest"
+	backend "github.com/waygu-music-plugin/songloft/internal/client"
 )
+
+// Opening and sorting the album and artist pages keeps loaded cards clickable.
+func TestSongloftOpenCatalogCardsAndReturn(t *testing.T) {
+	h, home := songloftTestHome(t)
+	catalog := home.state.Catalog()
+	catalog.ListForRoute(0, "library", "").Pages.Land(0, nil, 0)
+	tt := ui.NewTester(h.Windows[pluginapi.MainWindow].Root, 1200, 800)
+	for _, tc := range []struct {
+		label, kind string
+		page        string
+	}{
+		{"专辑", "album", PageAlbums},
+		{"歌手", "artist", PageArtists},
+	} {
+		if err := tt.Click(tc.label); err != nil {
+			t.Fatal(err)
+		}
+		if home.Route().Page != tc.page {
+			t.Fatalf("sidebar opened %+v", home.Route())
+		}
+		id := backend.RegisterMeta(ID, "Fixture "+tc.kind, tc.kind, "Fixture "+tc.kind, "")
+		card := pluginapi.Playlist{ID: id, Name: "Fixture " + tc.kind}
+		pager := catalog.AlbumsPager
+		sort := &catalog.AlbumSort
+		if tc.kind == "artist" {
+			pager, sort = catalog.ArtistsPager, &catalog.ArtistSort
+		}
+		cards := pager()
+		cards.Land(0, []pluginapi.Playlist{card}, 1)
+		catalog.ListForRoute(id, tc.kind, "").Pages.Land(0, nil, 0)
+		tt.Frame()
+		if err := tt.Click("名称 A-Z"); err != nil || *sort != "name:asc" || pager() == cards {
+			t.Fatalf("cannot change the %s sort: %q, %v", tc.kind, *sort, err)
+		}
+		pager().Land(0, []pluginapi.Playlist{card}, 1)
+		tt.Frame()
+		if err := tt.Click(card.Name); err != nil {
+			t.Fatal(err)
+		}
+		if route := home.Route(); route.ID != id || route.Kind != tc.kind {
+			t.Fatalf("card opened %+v", route)
+		}
+		if err := tt.Click("音乐库"); err != nil {
+			t.Fatal(err)
+		}
+		if route := home.Route(); route.Page != PageLibrary {
+			t.Fatalf("return to the library opened %+v", route)
+		}
+	}
+}
 
 // Clicking a Songloft library row queues the track at its original position.
 func TestSongloftLibraryRowPlays(t *testing.T) {
@@ -103,7 +154,7 @@ func TestSongloftQuickPlayerGreeting(t *testing.T) {
 
 	h.Engine.Hold(0)
 	panel.Updated()
-	tt := ui.NewTester(panel.Root, panel.Options.Width, panel.Options.Height)
+	tt := ui.NewTester(panel.Root, float32(panel.Options.Width), float32(panel.Options.Height))
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -126,7 +177,7 @@ func TestSongloftAppliesSmokePreference(t *testing.T) {
 	if !ok {
 		t.Fatal("missing progress effect setting")
 	}
-	tt.ClickAt(498, label.Y+label.H)
+	tt.ClickAt(ui.Point{X: 498, Y: label.Y + label.H})
 	tt.Frame()
 	if !h.Desktop.Preferences.Smoke || saves != 1 {
 		t.Fatal("the settings switch did not apply and save the smoke preference")

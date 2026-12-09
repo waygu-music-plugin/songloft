@@ -5,11 +5,19 @@ import (
 	"math/rand/v2"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/waygu-music-plugin/sdk/pluginapi"
 	backend "github.com/waygu-music-plugin/songloft/internal/client"
 )
+
+func (h *Home) folderChanges() *ui.Signal[uint64] {
+	if h.folderRevision == nil {
+		h.folderRevision = ui.NewSignal(uint64(0))
+	}
+	return h.folderRevision
+}
 
 func (h *Home) loadFolder(path string) {
 	if h.state == nil || !h.state.Connected() {
@@ -22,13 +30,16 @@ func (h *Home) loadFolder(path string) {
 	h.folderPath = path
 	h.folderLoading = true
 	h.folderError = ""
+	changes := h.folderChanges()
+	request := ui.Untrack(changes.Get) + 1
+	changes.Set(request)
 	gen, ctx := h.state.Generation(), h.scope
 
 	go func() {
 		res, err := client.ListFolders(ctx, path, "")
 		if h.host != nil {
 			h.postResult(ctx, func() {
-				if gen != h.state.Generation() {
+				if gen != h.state.Generation() || h.folderPath != path || ui.Untrack(changes.Get) != request {
 					return
 				}
 				h.folderLoading = false
@@ -49,7 +60,7 @@ func (h *Home) loadFolder(path string) {
 					}
 					h.updateFolderCrumbs(path)
 				}
-				h.host.Invalidate()
+				changes.Set(request + 1)
 			})
 		}
 	}()
@@ -82,74 +93,77 @@ func (h *Home) updateFolderCrumbs(path string) {
 	h.folderCrumbs = crumbs
 }
 
-func folderTile(c *ui.Context, size, radius, icon float32) ui.Element {
-	t := c.Theme()
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(radius).Background(t.Accent.Alpha(0.12)).Center().Children(func() {
-		ui.Icon(c, iconFolder).Size(icon, icon).TextColor(t.Accent)
+func folderTile(size, radius, icon float32) ui.Element {
+
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(radius), style.Background(style.Palette.Accent.Alpha(0.12)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Icon(iconFolder).Style(style.Width(icon), style.Height(icon), style.TextColor(style.Palette.Accent))
 	})
 }
 
-func (h *Home) folderCrumbBar(c *ui.Context) {
-	t := c.Theme()
+func (h *Home) folderCrumbBar() {
 	crumbs := h.folderCrumbs
 	if len(crumbs) == 0 {
 		crumbs = []folderCrumb{{Path: "", Name: "文件夹"}}
 	}
-	ui.Row(c).Gap(4).AlignItems(ui.Center).MinWidth(0).Children(func() {
+	ui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+
 		for i, crumb := range crumbs {
 			if i > 0 {
-				ui.Text(c, "›").FontSize(12).TextColor(t.TextMuted)
+				ui.Text("›").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
 			idx := i
 			cr := crumb
 			isLast := i == len(crumbs)-1
-			b := ui.ButtonBase(c.Key(fmt.Sprintf("songloft-folder-crumb-%d-%s", idx, cr.Path))).FocusRing(false).Label(cr.Name).Shrink(1).MinWidth(0)
-			color := t.Accent
+			b := ui.ButtonBase().Key(fmt.Sprintf("songloft-folder-crumb-%d-%s", idx, cr.Path)).FocusRing(false).Label(cr.Name).Style(style.Shrink(1), style.MinWidth(0))
+			color := style.Palette.Accent
+
 			if isLast {
-				color = t.Text
-			} else if b.Hovered() {
-				color = t.Text
+				color = style.Palette.Text
+			} else {
+				b.Style(style.Hover(style.TextColor(style.Palette.Text)))
 			}
 			b.Children(func() {
 				weight := 600
 				if isLast {
 					weight = 700
 				}
-				ui.Text(c, cr.Name).FontSize(12).FontWeight(weight).TextColor(color).SingleLine()
+				ui.Text(cr.Name).Style(style.FontSize(12), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
 			})
-			if b.Clicked() && !isLast {
-				h.openFolder(cr.Path, cr.Name)
-			}
+
+			b.OnClick(func() {
+				if !isLast {
+					h.openFolder(cr.Path, cr.Name)
+				}
+			})
 		}
 	})
 }
 
-func (h *Home) folderHeaderSkeleton(c *ui.Context) {
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 12, 26, 12).Children(func() {
-		bone(c, 14).Size(212, 212)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			textBone(c, 12, 1.3).Width(120)
-			textBone(c, 30, 1.2).WidthPercent(48)
-			textBone(c, 13, 1.3).Width(180)
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-				bone(c, 18).Size(92, 36)
-				bone(c, 18).Size(120, 36)
+func (h *Home) folderHeaderSkeleton() {
+	ui.Row().Style(style.Gap(28), style.Align(style.End), style.Padding(0, 12, 26, 12)).Children(func() {
+		bone(14).Style(style.Width(212), style.Height(212))
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(8)).Children(func() {
+			textBone(12, 1.3).Style(style.Width(120))
+			textBone(30, 1.2).Style(style.Width(style.Percent(48)))
+			textBone(13, 1.3).Style(style.Width(180))
+			ui.Row().Style(style.Gap(10), style.Margin(10, 0, 0, 0), style.Align(style.Center)).Children(func() {
+				bone(18).Style(style.Width(92), style.Height(36))
+				bone(18).Style(style.Width(120), style.Height(36))
 			})
 		})
 	})
 }
 
-func (h *Home) folderHeader(c *ui.Context, page backend.FolderPage) {
-	t := c.Theme()
+func (h *Home) folderHeader(page backend.FolderPage) {
 	name := "文件夹"
 	if len(h.folderCrumbs) > 0 {
 		name = h.folderCrumbs[len(h.folderCrumbs)-1].Name
 	}
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 12, 26, 12).Children(func() {
-		folderTile(c, 212, 14, 72).Shadow(0, 18, 40, -10, ui.RGBA(0, 0, 0, 0.18))
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			h.folderCrumbBar(c)
-			ui.Text(c, name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
+	ui.Row().Style(style.Gap(28), style.Align(style.End), style.Padding(0, 12, 26, 12)).Children(func() {
+		folderTile(212, 14, 72).Style(style.Shadow(style.BoxShadow{X: 0, Y: 18, Blur: 40, Spread: -10, Color: style.RGBA(0, 0, 0, 0.18)}))
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(8)).Children(func() {
+			h.folderCrumbBar()
+			ui.Text(name).Style(style.FontSize(30), style.FontWeight(800), style.LetterSpacing(-0.6), style.MaxLines(2), style.LineHeight(1.2))
 			meta := []string{"Songloft"}
 			if n := len(page.Folders); n > 0 {
 				meta = append(meta, fmt.Sprintf("%d 个文件夹", n))
@@ -160,58 +174,59 @@ func (h *Home) folderHeader(c *ui.Context, page backend.FolderPage) {
 			if len(page.Folders) == 0 && len(page.Songs) == 0 {
 				meta = append(meta, "空文件夹")
 			}
-			ui.Text(c, strings.Join(meta, " · ")).FontSize(13).TextColor(t.TextMuted)
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+			ui.Row().Style(style.Gap(10), style.Margin(10, 0, 0, 0), style.Align(style.Center)).Children(func() {
 				if len(page.Songs) > 0 {
-					if actionPill(c, "songloft-folder-play", iconPlay, "播放", true).Clicked() {
+					actionPill("songloft-folder-play", iconPlay, "播放", true).OnClick(func() {
 						if player := h.host.Player(); player != nil {
 							player.PlayQueue(page.Songs, 0)
 						}
-					}
-					if actionPill(c, "songloft-folder-shuffle", iconShuffle, "随机播放", false).Clicked() {
+					})
+					actionPill("songloft-folder-shuffle", iconShuffle, "随机播放", false).OnClick(func() {
 						if player := h.host.Player(); player != nil {
 							player.PlayQueue(shuffleTracks(page.Songs), 0)
 						}
-					}
+					})
 				}
 				if page.ParentPath != "" || h.folderPath != "" {
-					if actionPill(c, "songloft-folder-back", nil, "返回上级", false).Clicked() {
+					actionPill("songloft-folder-back", nil, "返回上级", false).OnClick(func() {
 						h.Open(Route{Page: PageFolders, Query: page.ParentPath})
-					}
+					})
 				}
 			})
 		})
 	})
 }
 
-func (h *Home) folderRow(c *ui.Context, folder backend.FolderItem) {
-	t := c.Theme()
-	row := ui.ButtonBase(c.Key("songloft-folder-row-" + folder.Path)).Height(54).PaddingX(12).Gap(14).Radius(10).
-		AlignItems(ui.Center).FocusRing(false).Label(folder.Name)
-	if row.Hovered() {
-		row.Background(t.Text.Alpha(0.05))
-	}
-	if row.Clicked() {
+func (h *Home) folderRow(folder backend.FolderItem) {
+	row := ui.ButtonBase().Key("songloft-folder-row-"+folder.Path).Style(style.Height(54), style.Padding(0, 12, 0, 12), style.Gap(14), style.Radius(10), style.Align(style.Center)).FocusRing(false).Label(folder.Name)
+
+	row.Style(style.Hover(style.Background(style.Palette.Text.Alpha(0.05))))
+	row.OnClick(func() {
 		h.openFolder(folder.Path, folder.Name)
-	}
+	})
 	row.Children(func() {
-		ui.Box(c).Width(26)
-		folderTile(c, 38, 6, 18)
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, folder.Name).FontSize(14).FontWeight(500).SingleLine()
+		ui.Box().Style(style.Width(26))
+		folderTile(38, 6, 18)
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Text(folder.Name).Style(style.FontSize(14), style.FontWeight(500), style.SingleLine(true))
 			note := "子文件夹"
 			if folder.SongCount > 0 {
 				note = fmt.Sprintf("%d 首", folder.SongCount)
 			}
-			ui.Text(c, note).FontSize(12.5).TextColor(t.TextMuted).SingleLine()
+			ui.Text(note).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
-		ui.Text(c, "›").FontSize(18).TextColor(t.TextMuted).Margin(0, 8, 0, 0)
+		ui.Text("›").Style(style.FontSize(18), style.TextColor(style.Palette.TextMuted), style.Margin(0, 8, 0, 0))
 	})
 }
 
-func (h *Home) folderPage(c *ui.Context) {
+func (h *Home) folderPage() {
+	ui.DynamicOn(h.folderChanges().Get, func(uint64) { h.folderContents() })
+}
+
+func (h *Home) folderContents() {
 	if h.folderLoading {
-		h.platformTrackSkeleton(c, TrackView{
+		h.platformTrackSkeleton(TrackView{
 			ShowAlbum:      true,
 			HeaderSkeleton: h.folderHeaderSkeleton,
 		})
@@ -219,18 +234,17 @@ func (h *Home) folderPage(c *ui.Context) {
 	}
 
 	if h.folderError != "" {
-		t := c.Theme()
-		ui.Column(c).Fill().Center().Gap(10).Children(func() {
-			ui.Icon(c, iconFolder).Size(48, 48).TextColor(t.TextMuted)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+			ui.Icon(iconFolder).Style(style.Width(48), style.Height(48), style.TextColor(style.Palette.TextMuted))
 			msg := h.folderError
 			if strings.Contains(msg, "strconv.ParseInt") || strings.Contains(msg, "无效的歌曲ID") {
 				msg = "当前 Songloft 服务器版本暂不支持按文件夹层级浏览，请在音乐库或歌单中浏览歌曲。"
 			}
-			ui.Text(c, "加载目录失败").FontSize(17).FontWeight(700)
-			ui.Text(c, msg).FontSize(13).TextColor(t.TextMuted)
-			if actionPill(c, "songloft-folder-retry", iconReload, "重试", true).Clicked() {
+			ui.Text("加载目录失败").Style(style.FontSize(17), style.FontWeight(700))
+			ui.Text(msg).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+			actionPill("songloft-folder-retry", iconReload, "重试", true).OnClick(func() {
 				h.loadFolder(h.folderPath)
-			}
+			})
 		})
 		return
 	}
@@ -254,20 +268,21 @@ func (h *Home) folderPage(c *ui.Context) {
 	}
 
 	rows := 1 + len(page.Folders) + len(tracks)
-	h.pageList(c, "songloft-folder-"+h.folderPath, &h.folderListState, rows, func(i int) {
+	h.pageList("songloft-folder-"+h.folderPath, h.folderListState, rows, func(i int) {
 		if i == 0 {
-			h.folderHeader(c, page)
+			h.folderHeader(page)
 			return
 		}
 		i--
 		if i < len(page.Folders) {
 			folder := page.Folders[i]
-			h.folderRow(c, folder)
+			h.folderRow(folder)
 			return
 		}
 		i -= len(page.Folders)
 		tr := &tracks[i]
-		h.trackRow(c.Key(fmt.Sprintf("songloft-folder-track-%d", tr.ID)), i, tr, view)
+
+		h.trackRow(i, tr, view)
 	})
 }
 

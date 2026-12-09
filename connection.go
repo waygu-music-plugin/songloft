@@ -3,11 +3,13 @@ package songloft
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	backend "github.com/waygu-music-plugin/songloft/internal/client"
 )
 
 func (h *Home) submitConnection() {
+	defer h.refreshConnectionForm()
 	if h.connectionBusy {
 		return
 	}
@@ -38,6 +40,8 @@ func (h *Home) submitConnection() {
 	go func() {
 		err := h.runtime.Connect(ctx, cfg)
 		h.postResult(ctx, func() {
+			defer h.refreshConnectionForm()
+			defer h.refreshConnection()
 			if gen != h.connectionGen {
 				return
 			}
@@ -46,85 +50,78 @@ func (h *Home) submitConnection() {
 				h.connectionError = err.Error()
 				return
 			}
-			h.connectionOpen, h.formPassword = false, ""
+			h.formPassword = ""
+			h.connectionOpen.Set(false)
 			h.host.Invalidate()
 		})
 	}()
 }
 
-func (h *Home) connectionDialog(c *ui.Context) {
-	if h == nil || !h.connectionOpen {
-		return
-	}
-	t := c.Theme()
-	ui.DialogBase(c.Key("connection-dialog-songloft"), &h.connectionOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
-		panel.Width(380).Padding(24).Radius(18).Gap(14).Background(t.Background).Border(1, t.Border).
-			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
-		ui.Text(c, "连接 Songloft 服务器").FontSize(17).FontWeight(700)
-		ui.Text(c, backend.DefaultProfile.Description).FontSize(12.5).TextColor(t.TextMuted).LineHeight(1.4).Margin(-8, 0, 0, 0)
+func (h *Home) connectionDialog() {
+	prof := backend.DefaultProfile
+	key := string(prof.ID) + "-connection"
+	ui.DialogBase(h.connectionOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .35)))
+		panel.Key(key).Style(s.Width(380), s.Padding(24), s.Radius(18), s.Gap(14),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 24, Blur: 60, Spread: -12, Color: s.RGBA(0, 0, 0, .4)}),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Scale(.94)), s.Exit(s.Scale(.96)))
+		ui.Text("连接 "+prof.Name+" 服务器").Style(s.FontSize(17), s.FontWeight(700))
+		ui.Text(prof.Description).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4), s.Margin(-8, 0, 0, 0))
+		address, user, password := ui.NewSignal(h.formAddress), ui.NewSignal(h.formUser), ui.NewSignal(h.formPassword)
 
-		field := func(key, label, hint string, value *string, secret bool) {
-			ui.Column(c.Key("songloft-dialog-" + key)).Gap(5).Children(func() {
-				ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.TextMuted)
-				in := ui.TextInput(c.Key("songloft-dialog-"+key+"-input"), value).Placeholder(hint).Label(label).FontSize(14)
-				if secret {
-					in.Password()
-				}
+		submit := func() {
+			h.formAddress, h.formUser, h.formPassword = address.Get(), user.Get(), password.Get()
+
+			h.submitConnection()
+		}
+		field := func(key, label, hint string, value *ui.Signal[string], secret bool) {
+			ui.Column().Key(key).Style(s.Gap(5)).Children(func() {
+				ui.Text(label).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+				in := ui.TextInput(value).Placeholder(hint).Password(secret).OnSubmit(submit)
+				in.Element.Style(s.FontSize(14)).Label(label)
 				if key == "address" {
 					in.AutoFocus()
 				}
-				if in.Submitted() {
-					h.submitConnection()
-				}
 			})
 		}
+		field("address", "服务器地址", prof.DefaultHint, address, false)
+		field("user", "用户名", prof.Name+" 账号用户名", user, false)
+		field("password", "密码", prof.Name+" 账号密码", password, true)
 
-		field("address", "服务器地址", backend.DefaultProfile.DefaultHint, &h.formAddress, false)
-		field("user", "用户名", "Songloft 账号用户名", &h.formUser, false)
-		field("password", "密码", "Songloft 账号密码", &h.formPassword, true)
-
-		if h.connectionError != "" {
-			ui.Text(c, h.connectionError).FontSize(12.5).TextColor(ui.Hex("#ef4444"))
-		}
-
-		ui.Row(c).Gap(10).Justify(ui.End).Margin(4, 0, 0, 0).Children(func() {
-			if actionPill(c, "songloft-dialog-cancel", nil, "取消", false).Disabled(h.connectionBusy).Clicked() {
-				h.connectionOpen = false
-			}
-			label := "连接"
-			if h.connectionBusy {
-				label = "正在连接…"
-			}
-			ok := actionPill(c, "songloft-dialog-submit", iconServer, label, true).Disabled(h.connectionBusy)
-			if ok.Clicked() {
-				h.submitConnection()
-			}
+		ui.Show(func() bool { return h.connectionForm.Get().err != "" }, func() {
+			ui.Text(func() string { return h.connectionForm.Get().err }).Style(s.FontSize(12.5), s.TextColor(s.Palette.Accent))
+		})
+		ui.Row().Style(s.Gap(10), s.Justify(s.End), s.Margin(4, 0, 0, 0)).Children(func() {
+			busy := func() bool { return h.connectionForm.Get().busy }
+			actionPill(key+"-cancel", nil, "取消", false).AccessDisabled(busy).OnClick(func() { h.connectionOpen.Set(false) })
+			ui.DynamicOn(busy, func(working bool) {
+				label := "连接"
+				if working {
+					label = "正在连接…"
+				}
+				actionPill(key+"-confirm", iconServer, label, true).AccessDisabled(busy).OnClick(submit)
+			})
 		})
 	})
 }
 
-func (h *Home) connectionPage(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Gap(10).Children(func() {
-		ui.Text(c, "连接 Songloft 服务器").FontSize(20).FontWeight(700)
-		ui.Text(c, backend.DefaultProfile.Description).FontSize(13).TextColor(t.TextMuted)
-		ui.Text(c, "直接串流原始音质（FLAC、MP3、AAC、OGG 等），支持歌词与封面").FontSize(12).TextColor(t.TextMuted)
+func (h *Home) connectionPage() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+		ui.Text("连接 Songloft 服务器").Style(s.FontSize(20), s.FontWeight(700))
+		ui.Text(backend.DefaultProfile.Description).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		ui.Text("直接串流原始音质（FLAC、MP3、AAC、OGG 等），支持歌词与封面").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+
 		if err := h.state.Error(); err != nil {
-			ui.Text(c, err.Error()).FontSize(12.5).TextColor(ui.Hex("#ef4444"))
+			ui.Text(err.Error()).Style(s.FontSize(12.5), s.TextColor(s.Hex("#ef4444")))
 		}
-		ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-			if actionPill(c, "connect-songloft-now", iconServer, "连接服务器", true).Clicked() {
+		ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0)).Children(func() {
+			actionPill("connect-songloft-now", iconServer, "连接服务器", true).OnClick(func() {
 				h.openConnection()
-			}
-			if actionPill(c, "open-songloft-settings", iconServer, "打开设置", false).Clicked() {
+			})
+			actionPill("open-songloft-settings", iconServer, "打开设置", false).OnClick(func() {
 				h.host.OpenSettings()
-			}
+			})
 		})
 	})
-}
-
-func (h *Home) dialogs(c *ui.Context) {
-	h.playlistEditDialog(c)
-	h.playlistDeleteDialog(c)
 }

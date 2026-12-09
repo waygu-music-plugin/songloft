@@ -4,17 +4,17 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/waygu-music-plugin/sdk/pluginapi"
 	backend "github.com/waygu-music-plugin/songloft/internal/client"
 )
 
-func (h *Home) listHeader(c *ui.Context, l *List) {
-	t := c.Theme()
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-		h.coverAtSize(c, l.Cover(), 212, 14).Shadow(0, 18, 40, -10, ui.RGBA(0, 0, 0, 0.24))
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Text(c, l.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
+func (h *Home) listHeader(l *List) {
+	ui.Row().Style(s.Gap(28), s.Align(s.End), s.Padding(0, 0, 26, 0)).Children(func() {
+		h.coverAtSize(l.Cover(), 212, 14).Style(s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 40, Spread: -10, Color: s.RGBA(0, 0, 0, 0.24)}))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			ui.Text(l.Name).Style(s.FontSize(30), s.FontWeight(800), s.LetterSpacing(-0.6), s.MaxLines(2), s.LineHeight(1.2))
 			meta := []string{"Songloft"}
 			if l.Sub != "" {
 				meta = append(meta, l.Sub)
@@ -23,52 +23,52 @@ func (h *Home) listHeader(c *ui.Context, l *List) {
 				meta = append(meta, fmt.Sprintf("%d 首", l.Pages.Total()))
 			}
 			if len(meta) > 0 {
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(13).TextColor(t.TextMuted)
+				ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			}
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-				if actionPill(c, "songloft-list-play", iconPlay, "播放", true).Clicked() {
+			ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0), s.Align(s.Center)).Children(func() {
+				actionPill("songloft-list-play", iconPlay, "播放", true).OnClick(func() {
 					PlayList(h.host.Player(), l, 0)
-				}
+				})
 				shuffleLabel := "随机播放"
 				if l.shuffling() {
 					shuffleLabel = "正在准备…"
 				}
-				if actionPill(c, "songloft-list-shuffle", iconShuffle, shuffleLabel, false).Clicked() {
+				actionPill("songloft-list-shuffle", iconShuffle, shuffleLabel, false).OnClick(func() {
 					ShuffleList(h.scope, h.host.Player(), l, h.host.Post)
-				}
+				})
 				if l.Spec.Kind == ListRecent || l.ID == backend.RecentID {
-					if actionPill(c, "songloft-list-clear-recent", iconTrash, "清空", false).Clicked() {
+					actionPill("songloft-list-clear-recent", iconTrash, "清空", false).OnClick(func() {
 						h.ClearRecent()
-					}
+					})
 				}
-				ui.Box(c).Grow(1)
+				ui.Box().Style(s.Grow(1))
 				if control, ok := h.listSort(l); ok {
-					control.button(c, "songloft-list-sort")
+					control.button("songloft-list-sort")
 				}
 			})
 		})
 	})
 }
 
-func (h *Home) listHeaderSkeleton(c *ui.Context, l *List) {
-	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-		bone(c, 14).Size(212, 212)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			textBone(c, 30, 1.2).WidthPercent(48)
-			textBone(c, 13, 1.3).Width(180)
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-				bone(c, 18).Size(92, 36)
-				bone(c, 18).Size(120, 36)
-				ui.Box(c).Grow(1)
+func (h *Home) listHeaderSkeleton(l *List) {
+	ui.Row().Style(s.Gap(28), s.Align(s.End), s.Padding(0, 0, 26, 0)).Children(func() {
+		bone(14).Style(s.Width(212), s.Height(212))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			textBone(30, 1.2).Style(s.Width(s.Percent(48)))
+			textBone(13, 1.3).Style(s.Width(180))
+			ui.Row().Style(s.Gap(10), s.Margin(10, 0, 0, 0), s.Align(s.Center)).Children(func() {
+				bone(18).Style(s.Width(92), s.Height(36))
+				bone(18).Style(s.Width(120), s.Height(36))
+				ui.Box().Style(s.Grow(1))
 				if _, ok := h.listSort(l); ok {
-					bone(c, 15).Size(96, 30)
+					bone(15).Style(s.Width(96), s.Height(30))
 				}
 			})
 		})
 	})
 }
 
-func (h *Home) listPage(c *ui.Context) {
+func (h *Home) listPage() {
 	catalog := h.state.Catalog()
 	kind := h.route.Kind
 	if kind == "" {
@@ -84,15 +84,15 @@ func (h *Home) listPage(c *ui.Context) {
 	}
 
 	if l != nil && l.Pages != nil {
-		h.renderTracks(c, l.Pages, TrackView{
+		h.renderTracks(l.Pages, TrackView{
 			Title: l.Name, Sub: l.Kind, Cover: l.Cover(),
 			OnPlay: func(i int) { PlayList(h.host.Player(), l, i) },
 
-			Header: func(c *ui.Context) {
-				h.listHeader(c, l)
+			Header: func() {
+				h.listHeader(l)
 			},
-			HeaderSkeleton: func(c *ui.Context) {
-				h.listHeaderSkeleton(c, l)
+			HeaderSkeleton: func() {
+				h.listHeaderSkeleton(l)
 			},
 			Menu: func(m *ui.Menu, tr *pluginapi.Track, index int64) {
 				if tr != nil {
@@ -104,9 +104,9 @@ func (h *Home) listPage(c *ui.Context) {
 			ShowAlbum: l.Spec.Kind != ListAlbum,
 		})
 	} else {
-		h.platformTrackSkeleton(c, TrackView{
-			HeaderSkeleton: func(c *ui.Context) {
-				h.listHeaderSkeleton(c, nil)
+		h.platformTrackSkeleton(TrackView{
+			HeaderSkeleton: func() {
+				h.listHeaderSkeleton(nil)
 			},
 		})
 	}
@@ -114,16 +114,16 @@ func (h *Home) listPage(c *ui.Context) {
 
 func (h *Home) trackMenu(m *ui.Menu, tr pluginapi.Track, l *List) {
 	if h.host != nil {
-		if m.Item("复制歌名").Chosen() {
+		m.Item("复制歌名").OnClick(func() {
 			h.host.CopyText(tr.Name)
-		}
-		if m.Item("复制歌名和歌手").Chosen() {
+		})
+		m.Item("复制歌名和歌手").OnClick(func() {
 			h.host.CopyText(tr.Name + " - " + tr.ArtistNames())
-		}
+		})
 		if player := h.host.Player(); player != nil {
-			if m.Item("添加到队列").Chosen() {
+			m.Item("添加到队列").OnClick(func() {
 				player.AppendQueue([]pluginapi.Track{tr})
-			}
+			})
 		}
 	}
 	if h.state == nil || !h.state.Connected() {
@@ -140,13 +140,16 @@ func (h *Home) trackMenu(m *ui.Menu, tr pluginapi.Track, l *List) {
 	pls := h.state.Playlists()
 	m.Separator()
 	m.Submenu("添加到歌单", func(sm *ui.Menu) {
-		if sm.Item("新建歌单…").Chosen() {
+		sm.Item("新建歌单…").OnClick(func() {
 			h.RequestNewPlaylist([]pluginapi.Track{tr})
-		}
+		})
 		for _, pl := range pls {
 			pl := pl
-			if pl.ID != currentPlID && sm.Item(pl.Name).Chosen() {
-				h.RequestAddTracks(pl, []pluginapi.Track{tr})
+
+			if pl.ID != currentPlID {
+				sm.Item(pl.Name).OnClick(func() {
+					h.RequestAddTracks(pl, []pluginapi.Track{tr})
+				})
 			}
 		}
 	})
@@ -164,16 +167,16 @@ func (h *Home) trackMenu(m *ui.Menu, tr pluginapi.Track, l *List) {
 		}
 		if currentPl != nil {
 			m.Separator()
-			if m.Item("从歌单中移除").Chosen() {
+			m.Item("从歌单中移除").OnClick(func() {
 				h.RequestRemoveTrack(*currentPl, tr)
-			}
+			})
 		}
 	}
 
 	if (l != nil && (l.Spec.Kind == ListRecent || l.ID == backend.RecentID)) || (h.route.Page == PagePlaylist && h.route.ID == backend.RecentID) {
 		m.Separator()
-		if m.Item("从最近播放中移除").Chosen() {
+		m.Item("从最近播放中移除").OnClick(func() {
 			h.RemoveRecent(tr.ID)
-		}
+		})
 	}
 }

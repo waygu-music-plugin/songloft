@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/waygu-music-plugin/sdk/pluginapi"
@@ -354,8 +355,8 @@ func TestSongloftTrackMenuInPlaylist(t *testing.T) {
 	list := &List{ID: plID, Spec: Spec{Kind: ListPlaylist, Ref: "123"}}
 	tr := pluginapi.Track{ID: -100, Ref: "100", Name: "Song A"}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Size(200, 50).Label("track-row").ContextMenu(func(m *ui.Menu) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(200), s.Height(50)).Label("track-row").ContextMenu(func(m *ui.Menu) {
 			home.trackMenu(m, tr, list)
 		})
 	}, 400, 400)
@@ -386,8 +387,8 @@ func TestSongloftTrackMenuInPlaylist(t *testing.T) {
 
 	// Outside playlist (e.g. in library), "从歌单中移除" must not be present.
 	libList := &List{ID: backend.LibraryID, Spec: Spec{Kind: ListLibrary}}
-	ttLib := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Size(200, 50).Label("lib-row").ContextMenu(func(m *ui.Menu) {
+	ttLib := ui.NewTester(func() {
+		ui.Box().Style(s.Width(200), s.Height(50)).Label("lib-row").ContextMenu(func(m *ui.Menu) {
 			home.trackMenu(m, tr, libList)
 		})
 	}, 400, 400)

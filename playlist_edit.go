@@ -3,21 +3,27 @@ package songloft
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/waygu-music-plugin/sdk/pluginapi"
 )
 
 func (h *Home) RequestNewPlaylist(tracks []pluginapi.Track) {
-	h.nameOpen, h.name, h.rename, h.delete, h.deleteOpen = true, "", nil, nil, false
+	h.name, h.rename, h.delete = "", nil, nil
+	h.deleteOpen.Set(false)
+	h.nameOpen.Set(true)
 	h.addTracks = append([]pluginapi.Track(nil), tracks...)
 }
 
 func (h *Home) RequestRename(pl pluginapi.Playlist) {
-	h.nameOpen, h.name, h.rename, h.delete, h.deleteOpen = true, pl.Name, &pl, nil, false
+	h.name, h.rename, h.delete = pl.Name, &pl, nil
+	h.deleteOpen.Set(false)
+	h.nameOpen.Set(true)
 }
 
 func (h *Home) RequestDelete(pl pluginapi.Playlist) {
-	h.delete, h.deleteOpen = &pl, true
+	h.delete = &pl
+	h.deleteOpen.Set(true)
 }
 
 func (h *Home) RequestAddTracks(pl pluginapi.Playlist, tracks []pluginapi.Track) {
@@ -36,6 +42,7 @@ func (h *Home) RequestAddTracks(pl pluginapi.Playlist, tracks []pluginapi.Track)
 		}
 		if h.host != nil {
 			h.postResult(ctx, func() {
+				defer h.publishPlaylists()
 				if generation != h.state.Generation() {
 					return
 				}
@@ -63,6 +70,7 @@ func (h *Home) RequestRemoveTrack(pl pluginapi.Playlist, tr pluginapi.Track) {
 		err := provider.RemoveFromPlaylist(ctx, pl, []pluginapi.Track{tr})
 		if h.host != nil {
 			h.postResult(ctx, func() {
+				defer h.publishPlaylists()
 				if err != nil {
 					h.host.Toast("移除失败")
 				} else {
@@ -90,7 +98,8 @@ func (h *Home) submitName() {
 
 	if h.rename != nil {
 		pl := *h.rename
-		h.nameOpen, h.rename = false, nil
+		h.nameOpen.Set(false)
+		h.rename = nil
 		go func() {
 			err := provider.RenamePlaylist(ctx, pl, name)
 			if err == nil {
@@ -98,6 +107,7 @@ func (h *Home) submitName() {
 			}
 			if h.host != nil {
 				h.postResult(ctx, func() {
+					defer h.publishPlaylists()
 					if err != nil {
 						h.host.Toast("重命名失败")
 					} else {
@@ -110,7 +120,7 @@ func (h *Home) submitName() {
 	}
 
 	tracks := append([]pluginapi.Track(nil), h.addTracks...)
-	h.nameOpen = false
+	h.nameOpen.Set(false)
 	go func() {
 		pl, err := provider.CreatePlaylist(ctx, name)
 		if err == nil {
@@ -118,6 +128,7 @@ func (h *Home) submitName() {
 		}
 		if h.host != nil {
 			h.postResult(ctx, func() {
+				defer h.publishPlaylists()
 				if err != nil {
 					h.host.Toast("创建歌单失败")
 					return
@@ -137,7 +148,8 @@ func (h *Home) confirmDelete() {
 		return
 	}
 	pl := *h.delete
-	h.delete, h.deleteOpen = nil, false
+	h.delete = nil
+	h.deleteOpen.Set(false)
 	provider := h.state.Provider()
 	if provider == nil {
 		return
@@ -150,6 +162,7 @@ func (h *Home) confirmDelete() {
 		}
 		if h.host != nil {
 			h.postResult(ctx, func() {
+				defer h.publishPlaylists()
 				if err != nil {
 					h.host.Toast("删除歌单失败")
 				} else {
@@ -164,55 +177,39 @@ func (h *Home) confirmDelete() {
 	}()
 }
 
-func (h *Home) playlistEditDialog(c *ui.Context) {
-	if !h.nameOpen {
-		return
+func (h *Home) dialogs() {
+	frame := func(backdrop, panel ui.Element, key string, gap float32) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .35)))
+		panel.Key(key).Style(s.Width(360), s.Padding(24), s.Radius(18), s.Gap(gap),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	}
-	t := c.Theme()
-	ui.DialogBase(c.Key("songloft-playlist-name"), &h.nameOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .35))
-		panel.Width(360).Padding(24).Radius(18).Gap(14).Background(t.Background).Border(1, t.Border)
+	ui.DialogBase(h.nameOpen, func(backdrop, panel ui.Element) {
+		frame(backdrop, panel, "songloft-playlist-name", 14)
 		title := "新建歌单"
 		if h.rename != nil {
 			title = "重命名歌单"
 		}
-		ui.Text(c, title).FontSize(17).FontWeight(700)
-		in := ui.TextInput(c.Key("songloft-playlist-name-input"), &h.name).Placeholder("歌单名称").Label("歌单名称").FontSize(14).AutoFocus()
-		if in.Submitted() {
-			h.submitName()
-		}
-		ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
-			if ui.Button(c.Key("songloft-playlist-name-cancel"), "取消").Clicked() {
-				h.nameOpen = false
-			}
-			ok := ui.PrimaryButton(c.Key("songloft-playlist-name-ok"), "确定")
-			if strings.TrimSpace(h.name) == "" {
-				ok.Disabled(true)
-			}
-			if ok.Clicked() {
-				h.submitName()
-			}
+		ui.Text(title).Style(s.FontSize(17), s.FontWeight(700))
+		name := ui.NewSignal(h.name)
+		submit := func() { h.name = name.Get(); h.submitName() }
+		input := ui.TextInput(name).Placeholder("歌单名称").OnSubmit(submit)
+		input.Element.Key("songloft-playlist-name-input").Label("歌单名称").Style(s.FontSize(14)).AutoFocus()
+		ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
+			ui.Button("取消").Key("songloft-playlist-name-cancel").OnClick(func() { h.nameOpen.Set(false) })
+			ui.PrimaryButton("确定").Key("songloft-playlist-name-ok").
+				AccessDisabled(func() bool { return strings.TrimSpace(name.Get()) == "" }).OnClick(submit)
 		})
 	})
-}
-
-func (h *Home) playlistDeleteDialog(c *ui.Context) {
-	if h.delete == nil || !h.deleteOpen {
-		return
-	}
-	t := c.Theme()
-	ui.DialogBase(c.Key("songloft-playlist-delete"), &h.deleteOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .35))
-		panel.Width(360).Padding(24).Radius(18).Gap(12).Background(t.Background).Border(1, t.Border)
-		ui.Text(c, "删除歌单").FontSize(17).FontWeight(700)
-		ui.Text(c, "确定删除歌单“"+h.delete.Name+"”吗？删除后无法恢复。").FontSize(13).TextColor(t.TextMuted)
-		ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
-			if ui.Button(c.Key("songloft-delete-cancel"), "取消").Clicked() {
-				h.delete, h.deleteOpen = nil, false
-			}
-			if ui.PrimaryButton(c.Key("songloft-delete-ok"), "删除").Clicked() {
-				h.confirmDelete()
-			}
+	ui.DialogBase(h.deleteOpen, func(backdrop, panel ui.Element) {
+		if h.delete == nil {
+			return
+		}
+		frame(backdrop, panel, "songloft-playlist-delete", 12)
+		ui.Text("删除歌单").Style(s.FontSize(17), s.FontWeight(700))
+		ui.Text("确定删除歌单“"+h.delete.Name+"”吗？删除后无法恢复。").Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
+			ui.Button("取消").Key("songloft-delete-cancel").OnClick(func() { h.delete = nil; h.deleteOpen.Set(false) })
+			ui.PrimaryButton("删除").Key("songloft-delete-ok").OnClick(h.confirmDelete)
 		})
 	})
 }
